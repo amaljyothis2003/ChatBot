@@ -10,26 +10,17 @@ import os
 
 try:
     load_dotenv()
-    GENAI_API_KEY = st.secrets.get("GENAI_API_KEY") or os.getenv("GENAI_API_KEY")
-    STABILITY_API_KEY = st.secrets.get("STABILITY_API_KEY") or os.getenv("STABILITY_API_KEY")
+    GENAI_API_KEY = st.secrets.get("GENAI_API_KEY") or os.getenv("GENAI_API_KEY") or ""
+    STABILITY_API_KEY = st.secrets.get("STABILITY_API_KEY") or os.getenv("STABILITY_API_KEY") or ""
 except Exception:
-    GENAI_API_KEY = os.getenv("GENAI_API_KEY")
-    STABILITY_API_KEY = os.getenv("STABILITY_API_KEY")
+    GENAI_API_KEY = os.getenv("GENAI_API_KEY", "")
+    STABILITY_API_KEY = os.getenv("STABILITY_API_KEY", "")
 
-missing_keys = [
-    name
-    for name, value in (
-        ("GENAI_API_KEY", GENAI_API_KEY),
-        ("STABILITY_API_KEY", STABILITY_API_KEY),
-    )
-    if not value
-]
+GENAI_API_KEY = GENAI_API_KEY.strip()
+STABILITY_API_KEY = STABILITY_API_KEY.strip()
 
-if missing_keys:
-    st.error(f"Missing required API key(s): {', '.join(missing_keys)}")
-    st.stop()
-
-genai.configure(api_key=GENAI_API_KEY)
+if GENAI_API_KEY:
+    genai.configure(api_key=GENAI_API_KEY)
 
 PREFERRED_GEMINI_MODELS = (
     "gemini-3.8-flash",
@@ -77,6 +68,10 @@ def apply_image_effects(image, effects):
     return img
 
 def generate_image(prompt):
+    if not STABILITY_API_KEY:
+        st.warning("Image generation is disabled. Configure STABILITY_API_KEY to enable it.")
+        return None
+
     if not prompt:
         st.error("Please provide a prompt for image generation")
         return None
@@ -128,6 +123,11 @@ def generate_image(prompt):
 
 # Streamlit UI
 st.title("💬 AI Chatbot with Image Generation")
+
+if not GENAI_API_KEY:
+    st.info("Gemini chat is disabled. Configure GENAI_API_KEY to enable it.")
+if not STABILITY_API_KEY:
+    st.info("Image generation is disabled. Configure STABILITY_API_KEY to enable it.")
 
 # Initialize session state for images
 if "generated_images" not in st.session_state:
@@ -221,35 +221,38 @@ if user_input:
                     "image": generated_image,
                     "timestamp": timestamp
                 })
-            else:
-                st.error("Failed to generate image. Please try again with a different prompt.")
     else:
         # Regular chat using Gemini Pro
-        progress_bar = st.progress(0)
-        status_text = st.empty()
-        status_text.text("Generating...")
+        if not GENAI_API_KEY:
+            bot_response = "Gemini chat is unavailable until GENAI_API_KEY is configured."
+        else:
+            progress_bar = st.progress(0)
+            status_text = st.empty()
+            status_text.text("Generating...")
 
-        bot_response = ""
-        try:
-            with st.spinner("Generating response with Gemini..."):
-                model = get_gemini_model()
-                response = model.generate_content(user_input)
-                bot_response = response.text.strip() if response.text else ""
-                if not bot_response:
-                    bot_response = "The model returned no text response."
+            bot_response = ""
+            try:
+                with st.spinner("Generating response with Gemini..."):
+                    model = get_gemini_model()
+                    response = model.generate_content(user_input)
+                    bot_response = response.text.strip() if response.text else ""
+                    if not bot_response:
+                        bot_response = "The model returned no text response."
 
-        except Exception as e:
-            st.error(f"Error: {str(e)}")
-            bot_response = "Sorry, I couldn't process your request."
+            except Exception as e:
+                st.error(f"Error: {str(e)}")
+                bot_response = "Sorry, I couldn't process your request."
 
         with st.chat_message("assistant"):
             message_placeholder = st.empty()
-            for i in range(1, 11):
-                message_placeholder.markdown(bot_response[:int(len(bot_response) * (i / 10))] + "▌")
-                progress_bar.progress(i / 10)
-                time.sleep(0.1)
+            if GENAI_API_KEY:
+                for i in range(1, 11):
+                    message_placeholder.markdown(bot_response[:int(len(bot_response) * (i / 10))] + "▌")
+                    progress_bar.progress(i / 10)
+                    time.sleep(0.1)
             message_placeholder.markdown(bot_response)
 
-        progress_bar.empty()
-        status_text.empty()
+        if GENAI_API_KEY:
+            progress_bar.empty()
+            status_text.empty()
         st.session_state.messages.append({"role": "assistant", "content": bot_response})
